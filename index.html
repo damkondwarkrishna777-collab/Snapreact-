@@ -287,21 +287,67 @@ $("#file").onchange=e=>{
   if(!["image/jpeg","image/png","image/webp"].includes(f.type))return toast("Only JPG, PNG or WEBP images are allowed.","er");
   if(f.size>10*1024*1024)return toast("Image must be 10 MB or smaller.","er");
   chosen=f;$("#prev").src=URL.createObjectURL(f);$("#prev").hidden=false;if(!$("#title").value)$("#title").value=f.name.replace(/\.[^.]+$/,"").slice(0,80)};
-$("#upBtn").onclick=async()=>{
-  const title=$("#title").value.trim(),desc=$("#desc").value.trim();
-  if(!chosen)return toast("Choose a photo first.","er");
-  if(!title||title.length>80||desc.length>300)return toast("Add a title (max 80) and keep the description under 300 characters.","er");
-  const id=newId(),u=auth.currentUser,path=`photos/${u.uid}/${id}`,b=$("#upBtn");b.disabled=true;$("#barW").hidden=false;
-  const task=uploadBytesResumable(ref(st,path),chosen,{contentType:chosen.type});
-  task.on("state_changed",s=>$("#bar").style.width=(s.bytesTransferred/s.totalBytes*100)+"%",
-    e=>{toast("Upload failed: "+e.code,"er");b.disabled=false;$("#barW").hidden=true},
-    async()=>{try{const url=await getDownloadURL(task.snapshot.ref);
-      await setDoc(doc(db,"photos",id),{ownerId:u.uid,title,desc,url,path,views:0,createdAt:serverTimestamp()});
-      toast("Uploaded! Your QR code is ready.","ok");$("#file").value="";$("#title").value="";$("#desc").value="";$("#prev").hidden=true;chosen=null;
-      $("#qrSel").innerHTML=`<option value="${id}">${esc(title)}</option>`;$("#qrSel").value=id;showQR(id);go("qr")}
-      catch(e){toast("Saved file but could not create record: "+e.code,"er")}
-      b.disabled=false;$("#barW").hidden=true;$("#bar").style.width=0})};
 
+$("#upBtn").onclick=async()=>{
+  const title=$("#title").value.trim();
+  const desc=$("#desc").value.trim();
+
+  if(!chosen) return toast("Choose a photo first.","er");
+  if(!title || title.length>80 || desc.length>300)
+    return toast("Add a valid title and description.","er");
+
+  const id=newId();
+  const u=auth.currentUser;
+  const b=$("#upBtn");
+  b.disabled=true;
+
+  try {
+    const formData=new FormData();
+    formData.append("file",chosen);
+    formData.append("upload_preset","snapreact_unsigned");
+
+    const response=await fetch(
+      "https://api.cloudinary.com/v1_1/bletj7t4/image/upload",
+      {method:"POST",body:formData}
+    );
+
+    const uploaded=await response.json();
+
+    if(!response.ok)
+      throw new Error(uploaded.error?.message || "Upload failed");
+
+    const url=uploaded.secure_url;
+    const path=uploaded.public_id;
+
+    await setDoc(doc(db,"photos",id),{
+      ownerId:u.uid,
+      title,
+      desc,
+      url,
+      path,
+      views:0,
+      createdAt:serverTimestamp()
+    });
+
+    toast("Uploaded! Your QR code is ready.","ok");
+    $("#file").value="";
+    $("#title").value="";
+    $("#desc").value="";
+    chosen=null;
+
+    $("#qrSel").innerHTML=`<option value="${id}">${esc(title)}</option>`;
+    $("#qrSel").value=id;
+    showQR();
+
+  } catch(e) {
+    toast("Upload failed: "+e.message,"er");
+  } finally {
+    b.disabled=false;
+    $("#barW").hidden=true;
+    $("#bar").style.width=0;
+  }
+};
+         
 /* QR */
 function showQR(){
   const id=$("#qrSel").value,has=!!id&&photos.find(p=>p.id==id);
